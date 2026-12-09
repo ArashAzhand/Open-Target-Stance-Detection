@@ -99,9 +99,14 @@ class StanceConfig:
 
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]+")
-_EXCESS_SPACES_RE = re.compile(r"[ \t]{3,}")
+_EXCESS_SPACES_RE = re.compile(r"[ \t]{2,}")
 _EXCESS_NEWLINES_RE = re.compile(r"\n{3,}")
-_EXTREME_REPEAT_RE = re.compile(r"(.)\1{5,}")
+_EXTREME_REPEAT_RE = re.compile(r"(.)\1{4,}")
+_URL_RE = re.compile(r"(?:https?://\S+|www\.\S+|t\.co/\S+)", flags=re.IGNORECASE)
+_RT_PREFIX_RE = re.compile(r"^\s*RT\s+@[A-Za-z0-9_]+:\s*", flags=re.IGNORECASE)
+_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\u200e\u200f\ufeff\u0640]+")
+_ARABIC_DIACRITICS_RE = re.compile(r"[\u064B-\u065F\u0670]")
+_ALNUM_OR_WORD_RE = re.compile(r"[\w\u0600-\u06FF\u0590-\u05FF]", flags=re.UNICODE)
 
 
 def sanitize_and_trim_tweet(text, max_chars: int = 4500) -> str:
@@ -112,14 +117,96 @@ def sanitize_and_trim_tweet(text, max_chars: int = 4500) -> str:
     if s.strip().lower() in ("", "nan", "none", "null"):
         return ""
     s = _CONTROL_CHARS_RE.sub("", s)
+    s = _ZERO_WIDTH_RE.sub("", s)
     s = _EXTREME_REPEAT_RE.sub(r"\1\1\1", s)
-    s = _EXCESS_SPACES_RE.sub("  ", s)
+    s = _EXCESS_SPACES_RE.sub(" ", s)
     s = _EXCESS_NEWLINES_RE.sub("\n\n", s).strip()
     if len(s) > max_chars:
         head_len = int(max_chars * 0.67)
         tail_len = max_chars - head_len
         s = f"{s[:head_len]}\n\n[...middle section omitted for length...]\n\n{s[-tail_len:]}"
     return s
+
+
+def preprocess_tweet_for_inference(text, max_chars: int = 4500) -> str:
+    """
+    Fast token-saving preprocessing before LLM inference:
+    - Removes corrupt control chars, zero-width chars, and Arabic tatweel
+    - Strips RT @user: prefixes and URLs (which add input tokens without stance signal)
+    - Preserves emojis, hashtags, inline mentions, and original language
+    """
+    s = sanitize_and_trim_tweet(text, max_chars=max_chars)
+    if not s:
+        return ""
+    s = _RT_PREFIX_RE.sub("", s)
+    s = _URL_RE.sub("", s)
+    s = _EXCESS_SPACES_RE.sub(" ", s)
+    s = _EXCESS_NEWLINES_RE.sub("\n\n", s).strip()
+    return s
+
+
+def is_non_informative_tweet(cleaned_text: str) -> bool:
+    """Return True if a cleaned tweet has no meaningful words (e.g., empty or URL-only)."""
+    if not cleaned_text:
+        return True
+    meaningful = _ALNUM_OR_WORD_RE.findall(cleaned_text)
+    has_emoji_signal = any(ch in cleaned_text for ch in EMOJI_GLOSS)
+    return len(meaningful) < 2 and not has_emoji_signal
+
+
+def make_dedup_key(cleaned_text: str) -> str:
+    """Canonical key for lossless deduplication of identical/near-identical reposts."""
+    k = cleaned_text.lower()
+    k = _ARABIC_DIACRITICS_RE.sub("", k)
+    k = k.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    k = k.replace("ى", "ي").replace("ة", "ه")
+    k = re.sub(r"\s+", " ", k).strip()
+    return k
+
+
+def prepare_batch_plan(texts: List, max_chars: int = 4500) -> Dict:
+    """
+    Preprocess a batch of tweets and build a lossless deduplication plan.
+
+    Empty or URL-only tweets are skipped (assigned NEUTRAL without an LLM call),
+    and identical normalized tweets are sent to the LLM only once and mapped back
+    to every original row.
+    """
+    total_rows = len(texts)
+    unique_texts: List[str] = []
+    key_to_uidx: Dict[str, int] = {}
+    row_to_unique_idx: List[int] = []
+    skipped_empty_count = 0
+    duplicate_count = 0
+
+    for raw in texts:
+        cleaned = preprocess_tweet_for_inference(raw, max_chars=max_chars)
+        if is_non_informative_tweet(cleaned):
+            row_to_unique_idx.append(-1)
+            skipped_empty_count += 1
+            continue
+        key = make_dedup_key(cleaned)
+        if key in key_to_uidx:
+            row_to_unique_idx.append(key_to_uidx[key])
+            duplicate_count += 1
+        else:
+            uidx = len(unique_texts)
+            key_to_uidx[key] = uidx
+            unique_texts.append(cleaned)
+            row_to_unique_idx.append(uidx)
+
+    saved_calls = skipped_empty_count + duplicate_count
+    saved_pct = (saved_calls * 100.0 / total_rows) if total_rows else 0.0
+    return {
+        "total_rows": total_rows,
+        "unique_count": len(unique_texts),
+        "unique_texts": unique_texts,
+        "row_to_unique_idx": row_to_unique_idx,
+        "duplicate_count": duplicate_count,
+        "skipped_empty_count": skipped_empty_count,
+        "saved_calls": saved_calls,
+        "saved_pct": round(saved_pct, 1),
+    }
 
 
 def list_local_ollama_models(base_url: str = "http://localhost:11434") -> List[str]:
@@ -229,6 +316,7 @@ class StanceDetector:
                 "model": self.cfg.model,
                 "messages": [{"role": "user", "content": prompt}],
                 "stream": False,
+                "keep_alive": "15m",
                 "options": {"temperature": 0.0, "num_predict": max_tokens},
             }
             if "qwen3" in self.cfg.model.lower():
@@ -256,13 +344,13 @@ class StanceDetector:
 
     def predict_one(self, text: str) -> Dict:
         t0 = time.time()
-        clean_text = sanitize_and_trim_tweet(text, max_chars=self.cfg.max_chars)
-        if not clean_text:
+        clean_text = preprocess_tweet_for_inference(text, max_chars=self.cfg.max_chars)
+        if is_non_informative_tweet(clean_text):
             return {
                 "stance": "NEUTRAL",
                 "stance_persian": STANCE_TO_PERSIAN["NEUTRAL"],
                 "confidence": 0.0,
-                "reason": "Empty or unreadable tweet text.",
+                "reason": "Empty or non-informative tweet text.",
                 "english_translation": "",
                 "latency_ms": round((time.time() - t0) * 1000, 1),
                 "error": "",
@@ -286,7 +374,7 @@ class StanceDetector:
                 translated = ""
 
         prompt = self._build_prompt(work_text)
-        out_tokens = 160 if self.cfg.include_reason else 36
+        out_tokens = 160 if self.cfg.include_reason else 32
         last_err = None
         for attempt in range(3):
             try:
@@ -319,26 +407,76 @@ class StanceDetector:
         self,
         texts: List[str],
         progress_cb: Optional[Callable[[int, int], None]] = None,
+        deduplicate: bool = True,
     ) -> List[Dict]:
-        results: List[Optional[Dict]] = [None] * len(texts)
-        workers = max(1, self.cfg.max_workers if self.cfg.backend == "openrouter" else 1)
-        done = 0
-        if workers == 1:
-            for i, tx in enumerate(texts):
-                results[i] = self.predict_one(tx)
-                done += 1
-                if progress_cb:
-                    progress_cb(done, len(texts))
-        else:
-            with ThreadPoolExecutor(max_workers=workers) as ex:
-                futs = {ex.submit(self.predict_one, tx): i for i, tx in enumerate(texts)}
-                for fut in as_completed(futs):
-                    i = futs[fut]
-                    results[i] = fut.result()
+        if not texts:
+            return []
+
+        if not deduplicate:
+            results: List[Optional[Dict]] = [None] * len(texts)
+            workers = max(1, self.cfg.max_workers if self.cfg.backend == "openrouter" else 1)
+            done = 0
+            if workers == 1:
+                for i, tx in enumerate(texts):
+                    results[i] = self.predict_one(tx)
                     done += 1
                     if progress_cb:
                         progress_cb(done, len(texts))
-        return [r for r in results if r is not None]
+            else:
+                with ThreadPoolExecutor(max_workers=workers) as ex:
+                    futs = {ex.submit(self.predict_one, tx): i for i, tx in enumerate(texts)}
+                    for fut in as_completed(futs):
+                        i = futs[fut]
+                        results[i] = fut.result()
+                        done += 1
+                        if progress_cb:
+                            progress_cb(done, len(texts))
+            return [r for r in results if r is not None]
+
+        # Fast lossless batch plan: skip empty/URL-only rows & infer once per unique tweet
+        plan = prepare_batch_plan(texts, max_chars=self.cfg.max_chars)
+        unique_texts = plan["unique_texts"]
+        total_unique = len(unique_texts)
+        unique_results: List[Optional[Dict]] = [None] * total_unique
+
+        workers = max(1, self.cfg.max_workers if self.cfg.backend == "openrouter" else 1)
+        done = 0
+        if total_unique == 0:
+            if progress_cb:
+                progress_cb(1, 1)
+        elif workers == 1:
+            for u_idx, tx in enumerate(unique_texts):
+                unique_results[u_idx] = self.predict_one(tx)
+                done += 1
+                if progress_cb:
+                    progress_cb(done, total_unique)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = {ex.submit(self.predict_one, tx): u_idx for u_idx, tx in enumerate(unique_texts)}
+                for fut in as_completed(futs):
+                    u_idx = futs[fut]
+                    unique_results[u_idx] = fut.result()
+                    done += 1
+                    if progress_cb:
+                        progress_cb(done, total_unique)
+
+        empty_pred = {
+            "stance": "NEUTRAL",
+            "stance_persian": STANCE_TO_PERSIAN["NEUTRAL"],
+            "confidence": 0.0,
+            "reason": "Empty or non-informative tweet text.",
+            "english_translation": "",
+            "latency_ms": 0.0,
+            "error": "",
+        }
+        mapped: List[Dict] = []
+        for u_idx in plan["row_to_unique_idx"]:
+            if u_idx == -1:
+                mapped.append(dict(empty_pred))
+            else:
+                pred = unique_results[u_idx]
+                mapped.append(dict(pred) if pred is not None else dict(empty_pred))
+        return mapped
 
 
 def compute_classification_metrics(y_true: List[str], y_pred: List[str]) -> Dict:

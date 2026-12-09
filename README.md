@@ -9,7 +9,7 @@ A local-first, bilingual (**English / Farsi**) stance detection system for analy
 - **Open-Target & Rubric-Driven:** Dynamically specify any target entity (e.g., *Donald Trump*, *Israel*, policies, organizations) and customize stance definitions in the sidebar.
 - **100% Local & Private Execution:** Powered by **Ollama** (`qwen3.5:9b`, `gemma3:12b`, etc.) on local laptop or company server GPUs — zero data leaves your machine.
 - **Bilingual Enterprise UI (`app.py`):** Instant switching between **English (LTR)** and **Farsi / فارسی (RTL)** with two focused workflows:
-  1. **Batch Excel Tagging:** Upload `.xlsx`, `.csv`, or `.parquet`, track live elapsed time & ETA, run fast compact JSON inference (`include_reason=False`), and download tagged Excel/CSV files.
+  1. **Batch Excel Tagging:** Upload large `.xlsx`, `.csv`, or `.parquet` files (up to **4 GB** via browser via `.streamlit/config.toml`, or unlimited size directly from disk path), apply lossless preprocessing & deduplication to skip redundant LLM calls, track live elapsed time & ETA, download clean **3-column** Excel/CSV results (`ID`, `Tweet`, `Predicted_Stance`), and export simple **PNG distribution plots** (bar chart & donut share chart).
   2. **Single Tweet Test:** Verify stance definitions on individual tweets with full model reasoning in English or Farsi.
 - **Robust Preprocessing & Emoji Semantics:** Handles Arabic orthographic normalization (`clean_and_preprocess.py`), emoji semantic gloss injection, corrupt characters, and smart head+tail trimming for long multi-paragraph threads.
 
@@ -39,7 +39,8 @@ Evaluated across a stratified dual-target benchmark (**60 Arabic tweets: 30 Isra
 | `clean_and_preprocess.py` | High-throughput Arabic normalization & two-tier emoji semantics preprocessing pipeline |
 | `marbert_stance_pipeline.py` | Arabic encoder baseline (`UBC-NLP/MARBERTv2`, `arabic-MARBERT-sentiment`, `CLASP-Ar`) |
 | `openrouter_model_benchmark.csv` | Stratified dual-target benchmark results across open-weight multilingual LLMs |
-| `start_app.bat` | One-click Windows launcher for the Streamlit app |
+| `start_app.bat` | One-click Windows launcher for the Streamlit app (4 GB upload limit) |
+| `.streamlit/config.toml` | Streamlit server configuration (`maxUploadSize = 4096` MB) |
 | `requirements.txt` | Python dependencies |
 
 ---
