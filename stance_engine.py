@@ -1,0 +1,377 @@
+"""
+Unified Open-Target Multilingual Stance Detection Engine.
+
+Supports:
+- Local Ollama server (RTX 3060 laptop / company GPU server, OpenAI-compatible API)
+- OpenRouter API (test open-weight models before pulling locally)
+- Dynamic target entity, customizable stance definitions/rubrics, and multi-language
+  support (Arabic, English, Persian, Hebrew).
+"""
+
+import json
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+from typing import Callable, Dict, List, Optional, Tuple
+
+from dotenv import load_dotenv
+from openai import OpenAI
+import requests
+
+load_dotenv()
+
+CLASSES = ["FAVOR", "AGAINST", "NEUTRAL"]
+
+PERSIAN_TO_STANCE = {
+    "همسو": "FAVOR",
+    "غیرهمسو": "AGAINST",
+    "خنثی یا میانه": "NEUTRAL",
+    "موافق": "FAVOR",
+    "مخالف": "AGAINST",
+    "خنثی": "NEUTRAL",
+}
+STANCE_TO_PERSIAN = {
+    "FAVOR": "همسو",
+    "AGAINST": "غیرهمسو",
+    "NEUTRAL": "خنثی یا میانه",
+}
+
+EMOJI_GLOSS = {
+    "🔴": " [Red Circle / Breaking or Republican] ",
+    "🔵": " [Blue Circle / Democrat or News] ",
+    "😂": " [Laughing / Sarcasm or Mockery] ",
+    "🤣": " [Rolling Laughing / Strong Mockery] ",
+    "🤮": " [Disgust / Strong Rejection] ",
+    "👎": " [Thumbs Down / Opposition] ",
+    "👍": " [Thumbs Up / Support] ",
+    "👏": " [Applause / Praise] ",
+    "❤️": " [Heart / Endorsement] ",
+    "🔥": " [Fire / Strong Emotion] ",
+    "❌": " [Cross / Rejection] ",
+    "✅": " [Checkmark / Approval] ",
+    "🇺🇸": " [US Flag] ",
+    "🇮🇱": " [Israel Flag] ",
+    "🇵🇸": " [Palestine Flag] ",
+    "🇮🇷": " [Iran Flag] ",
+    "🇸🇦": " [Saudi Flag] ",
+}
+
+OPENROUTER_CANDIDATE_MODELS = [
+    "qwen/qwen3.5-9b",
+    "google/gemma-3-12b-it",
+    "qwen/qwen3-14b",
+    "qwen/qwen3-32b",
+    "google/gemma-3-4b-it",
+    "meta-llama/llama-3.1-8b-instruct",
+    "google/gemma-3-27b-it",
+]
+
+
+@dataclass
+class StanceConfig:
+    backend: str = "ollama"  # "ollama" or "openrouter"
+    model: str = "gemma3:12b"
+    target: str = "Donald Trump"
+    language: str = "Auto-detect (Arabic / English / Persian / Hebrew)"
+    favor_desc: str = (
+        "Supports, praises, defends, justifies, or expresses alignment with {target}, "
+        "its policies, leadership, or allies."
+    )
+    against_desc: str = (
+        "Criticizes, opposes, condemns, mocks, or frames {target}, its actions, "
+        "leadership, or policies negatively."
+    )
+    neutral_desc: str = (
+        "Objective news reporting, balanced multi-sided summaries, or unrelated discussion "
+        "with no clear stance for or against {target}."
+    )
+    extra_instructions: str = ""
+    use_emoji_gloss: bool = True
+    translate_to_english: bool = False
+    include_reason: bool = True
+    reason_language: str = "English"
+    api_key: str = ""
+    ollama_base_url: str = "http://localhost:11434"
+    max_workers: int = 6
+    max_chars: int = 4500
+
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]+")
+_EXCESS_SPACES_RE = re.compile(r"[ \t]{3,}")
+_EXCESS_NEWLINES_RE = re.compile(r"\n{3,}")
+_EXTREME_REPEAT_RE = re.compile(r"(.)\1{5,}")
+
+
+def sanitize_and_trim_tweet(text, max_chars: int = 4500) -> str:
+    """Clean corrupt/noisy tweets and apply smart head+tail trimming for long threads."""
+    if text is None:
+        return ""
+    s = str(text)
+    if s.strip().lower() in ("", "nan", "none", "null"):
+        return ""
+    s = _CONTROL_CHARS_RE.sub("", s)
+    s = _EXTREME_REPEAT_RE.sub(r"\1\1\1", s)
+    s = _EXCESS_SPACES_RE.sub("  ", s)
+    s = _EXCESS_NEWLINES_RE.sub("\n\n", s).strip()
+    if len(s) > max_chars:
+        head_len = int(max_chars * 0.67)
+        tail_len = max_chars - head_len
+        s = f"{s[:head_len]}\n\n[...middle section omitted for length...]\n\n{s[-tail_len:]}"
+    return s
+
+
+def list_local_ollama_models(base_url: str = "http://localhost:11434") -> List[str]:
+    """Return locally available Ollama model tags, or empty list if server is offline."""
+    try:
+        resp = requests.get(
+            f"{base_url.rstrip('/')}/api/tags",
+            timeout=2.5,
+            proxies={"http": None, "https": None},
+        )
+        resp.raise_for_status()
+        return [m["name"] for m in resp.json().get("models", [])]
+    except Exception:
+        return []
+
+
+def enrich_emojis(text: str) -> str:
+    out = str(text)
+    for ch, gloss in EMOJI_GLOSS.items():
+        if ch in out:
+            out = out.replace(ch, f"{ch}{gloss}")
+    return out
+
+
+def normalize_reference_label(val) -> Optional[str]:
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s or s.lower() == "nan":
+        return None
+    if s in PERSIAN_TO_STANCE:
+        return PERSIAN_TO_STANCE[s]
+    up = s.upper()
+    if up in CLASSES:
+        return up
+    if up in ("NONE", "NEUTRAL/NONE"):
+        return "NEUTRAL"
+    return None
+
+
+def parse_stance_json(raw: str) -> Tuple[str, float, str]:
+    txt = re.sub(r"<think>.*?</think>", "", str(raw), flags=re.DOTALL).strip()
+    m = re.search(r"\{.*?\}", txt, flags=re.DOTALL)
+    if m:
+        try:
+            d = json.loads(m.group(0))
+            st = str(d.get("stance", "")).upper().strip()
+            if st in CLASSES:
+                conf = max(0.0, min(1.0, float(d.get("confidence", 0.5))))
+                return st, round(conf, 3), str(d.get("reason", "")).strip()
+        except Exception:
+            pass
+    up = txt.upper()
+    for c in CLASSES:
+        if re.search(rf"\b{c}\b", up):
+            return c, 0.5, txt[:140]
+    return "NEUTRAL", 0.0, f"Unparsed output: {txt[:120]}"
+
+
+class StanceDetector:
+    """Open-target stance detector supporting local Ollama and OpenRouter APIs."""
+
+    def __init__(self, cfg: StanceConfig):
+        self.cfg = cfg
+        self.client: Optional[OpenAI] = None
+        if cfg.backend == "openrouter":
+            key = cfg.api_key.strip() or os.environ.get("OPENROUTER_API_KEY", "")
+            if not key:
+                raise ValueError("OpenRouter API key is required for OpenRouter backend.")
+            self.client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=key)
+
+    def _build_prompt(self, text: str) -> str:
+        t = self.cfg.target.strip()
+        favor = self.cfg.favor_desc.replace("{target}", t)
+        against = self.cfg.against_desc.replace("{target}", t)
+        neutral = self.cfg.neutral_desc.replace("{target}", t)
+        extra = f"\nAdditional Guidelines: {self.cfg.extra_instructions.strip()}\n" if self.cfg.extra_instructions.strip() else ""
+        if self.cfg.include_reason:
+            out_spec = (
+                f'Return ONLY a valid JSON object with keys: "stance" ("FAVOR", "AGAINST", or "NEUTRAL"), '
+                f'"confidence" (float 0.0 to 1.0), and "reason" (concise 1-sentence justification in {self.cfg.reason_language}).'
+            )
+        else:
+            out_spec = (
+                'Return ONLY a compact valid JSON object with exactly two keys: '
+                '"stance" ("FAVOR", "AGAINST", or "NEUTRAL") and "confidence" (float 0.0 to 1.0). '
+                'Do NOT include any explanation or extra text.'
+            )
+        return (
+            f"You are an expert political analyst performing target-oriented stance detection on social media posts.\n"
+            f"Input Language: {self.cfg.language}\n"
+            f"Target Entity: {t}\n\n"
+            f"Stance Rubric:\n"
+            f"- FAVOR: {favor}\n"
+            f"- AGAINST: {against}\n"
+            f"- NEUTRAL: {neutral}\n"
+            f"{extra}\n"
+            f"Important: Distinguish STANCE toward '{t}' from general sentiment or journalistic style. "
+            f"Pay close attention to lexical framing, sarcasm, emojis, and implicit criticism or endorsement.\n\n"
+            f"Post:\n\"\"\"\n{text}\n\"\"\"\n\n"
+            f"{out_spec}"
+        )
+
+    def _chat_once(self, prompt: str, max_tokens: int = 160) -> str:
+        if self.cfg.backend == "ollama":
+            payload = {
+                "model": self.cfg.model,
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": False,
+                "options": {"temperature": 0.0, "num_predict": max_tokens},
+            }
+            if "qwen3" in self.cfg.model.lower():
+                payload["think"] = False
+            resp = requests.post(
+                f"{self.cfg.ollama_base_url.rstrip('/')}/api/chat",
+                json=payload,
+                timeout=180,
+                proxies={"http": None, "https": None},
+            )
+            resp.raise_for_status()
+            return (resp.json().get("message", {}).get("content", "") or "").strip()
+
+        assert self.client is not None
+        kwargs = dict(
+            model=self.cfg.model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.0,
+            max_tokens=max_tokens,
+        )
+        if "qwen3" in self.cfg.model.lower():
+            kwargs["extra_body"] = {"reasoning": {"effort": "none"}}
+        resp = self.client.chat.completions.create(**kwargs)
+        return (resp.choices[0].message.content or "").strip()
+
+    def predict_one(self, text: str) -> Dict:
+        t0 = time.time()
+        clean_text = sanitize_and_trim_tweet(text, max_chars=self.cfg.max_chars)
+        if not clean_text:
+            return {
+                "stance": "NEUTRAL",
+                "stance_persian": STANCE_TO_PERSIAN["NEUTRAL"],
+                "confidence": 0.0,
+                "reason": "Empty or unreadable tweet text.",
+                "english_translation": "",
+                "latency_ms": round((time.time() - t0) * 1000, 1),
+                "error": "",
+            }
+        if self.cfg.use_emoji_gloss:
+            clean_text = enrich_emojis(clean_text)
+
+        translated = ""
+        work_text = clean_text
+        if self.cfg.translate_to_english:
+            try:
+                tr_prompt = (
+                    "Translate the following social media post accurately into English, "
+                    "preserving political framing, tone, sarcasm, and emojis. Output ONLY the translation.\n\n"
+                    f"{clean_text}"
+                )
+                translated = self._chat_once(tr_prompt, max_tokens=400)
+                if translated:
+                    work_text = translated
+            except Exception:
+                translated = ""
+
+        prompt = self._build_prompt(work_text)
+        out_tokens = 160 if self.cfg.include_reason else 36
+        last_err = None
+        for attempt in range(3):
+            try:
+                raw = self._chat_once(prompt, max_tokens=out_tokens)
+                stance, conf, reason = parse_stance_json(raw)
+                return {
+                    "stance": stance,
+                    "stance_persian": STANCE_TO_PERSIAN[stance],
+                    "confidence": conf,
+                    "reason": reason if self.cfg.include_reason else "",
+                    "english_translation": translated,
+                    "latency_ms": round((time.time() - t0) * 1000, 1),
+                    "error": "",
+                }
+            except Exception as e:
+                last_err = str(e)
+                time.sleep(1.0 * (attempt + 1))
+
+        return {
+            "stance": "ERROR",
+            "stance_persian": "خطا",
+            "confidence": 0.0,
+            "reason": "",
+            "english_translation": translated,
+            "latency_ms": round((time.time() - t0) * 1000, 1),
+            "error": last_err or "unknown error",
+        }
+
+    def predict_batch(
+        self,
+        texts: List[str],
+        progress_cb: Optional[Callable[[int, int], None]] = None,
+    ) -> List[Dict]:
+        results: List[Optional[Dict]] = [None] * len(texts)
+        workers = max(1, self.cfg.max_workers if self.cfg.backend == "openrouter" else 1)
+        done = 0
+        if workers == 1:
+            for i, tx in enumerate(texts):
+                results[i] = self.predict_one(tx)
+                done += 1
+                if progress_cb:
+                    progress_cb(done, len(texts))
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = {ex.submit(self.predict_one, tx): i for i, tx in enumerate(texts)}
+                for fut in as_completed(futs):
+                    i = futs[fut]
+                    results[i] = fut.result()
+                    done += 1
+                    if progress_cb:
+                        progress_cb(done, len(texts))
+        return [r for r in results if r is not None]
+
+
+def compute_classification_metrics(y_true: List[str], y_pred: List[str]) -> Dict:
+    valid = [(t, p) for t, p in zip(y_true, y_pred) if t in CLASSES]
+    n = len(valid)
+    if n == 0:
+        return {"n": 0, "accuracy": 0.0, "macro_f1": 0.0, "weighted_f1": 0.0, "per_class": {}}
+    acc = sum(t == p for t, p in valid) / n
+    per_class = {}
+    f1s, sups = [], []
+    for c in CLASSES:
+        tp = sum(t == c and p == c for t, p in valid)
+        fp = sum(t != c and p == c for t, p in valid)
+        fn = sum(t == c and p != c for t, p in valid)
+        sup = tp + fn
+        prec = tp / (tp + fp) if (tp + fp) else 0.0
+        rec = tp / (tp + fn) if (tp + fn) else 0.0
+        f1 = (2 * prec * rec / (prec + rec)) if (prec + rec) else 0.0
+        per_class[c] = {
+            "precision": round(prec * 100, 1),
+            "recall": round(rec * 100, 1),
+            "f1": round(f1 * 100, 1),
+            "support": sup,
+            "predicted": tp + fp,
+        }
+        f1s.append(f1)
+        sups.append(sup)
+    macro_f1 = sum(f1s) / len(CLASSES)
+    weighted_f1 = sum(f * s for f, s in zip(f1s, sups)) / sum(sups) if sum(sups) else 0.0
+    return {
+        "n": n,
+        "accuracy": round(acc * 100, 2),
+        "macro_f1": round(macro_f1 * 100, 2),
+        "weighted_f1": round(weighted_f1 * 100, 2),
+        "per_class": per_class,
+    }

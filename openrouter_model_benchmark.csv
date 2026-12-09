@@ -1,0 +1,8 @@
+model,tier,overall_acc,overall_macro_f1,israel_acc,israel_macro_f1,trump_acc,trump_macro_f1,favor_f1,against_f1,neutral_f1,mean_latency_ms,errors
+qwen/qwen3.5-9b,"Laptop/Edge (9B, ~5.5GB Q4)",96.67,96.39,93.33,91.62,100.0,100.0,93.8,97.9,97.6,692.5,0
+qwen/qwen3-32b,Server 24GB GPU (32B),96.67,96.39,93.33,91.62,100.0,100.0,93.8,97.9,97.6,3439.0,0
+qwen/qwen3.5-9b [Translate->EN],Translate-Test Comparison (9B),95.0,94.59,93.33,91.62,96.67,96.66,90.9,97.9,95.0,3003.9,0
+google/gemma-3-12b-it,Laptop-Hybrid / 12GB GPU (12B),93.33,92.58,90.0,86.64,96.67,96.66,86.7,95.8,95.2,2290.9,0
+meta-llama/llama-3.1-8b-instruct,"Laptop (8B, ~4.9GB Q4)",86.67,84.15,80.0,67.2,93.33,93.27,69.2,90.2,93.0,494.5,0
+google/gemma-3-4b-it,"Laptop (4B, ~3.3GB Q4)",85.0,82.25,80.0,68.04,90.0,89.77,64.0,85.2,97.6,1285.1,0
+qwen/qwen3-14b,Server 16GB GPU (14B),85.0,81.83,80.0,67.53,90.0,89.5,64.0,88.5,93.0,1244.2,0
