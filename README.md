@@ -39,7 +39,8 @@ Evaluated across a stratified dual-target benchmark (**60 Arabic tweets: 30 Isra
 | `clean_and_preprocess.py` | High-throughput Arabic normalization & two-tier emoji semantics preprocessing pipeline |
 | `marbert_stance_pipeline.py` | Arabic encoder baseline (`UBC-NLP/MARBERTv2`, `arabic-MARBERT-sentiment`, `CLASP-Ar`) |
 | `openrouter_model_benchmark.csv` | Stratified dual-target benchmark results across open-weight multilingual LLMs |
-| `start_app.bat` | One-click Windows launcher for the Streamlit app (4 GB upload limit) |
+| `run.py` | Unified one-command launcher that starts Ollama and Streamlit together |
+| `start_app.bat` | One-click Windows launcher (runs `run.py` to start Ollama + Streamlit together) |
 | `.streamlit/config.toml` | Streamlit server configuration (`maxUploadSize = 4096` MB) |
 | `requirements.txt` | Python dependencies |
 
@@ -55,14 +56,13 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 2. Start Local Model Server (Ollama)
+### 2. Run Everything with One Command (Ollama + Streamlit)
 ```bash
-ollama pull qwen3.5:9b
-ollama serve
+python run.py
 ```
+Or on Windows, simply double-click **`start_app.bat`** (or run `.\start_app.bat`).
 
-### 3. Run the Application
-```bash
-streamlit run app.py
-```
-Or on Windows, double-click **`start_app.bat`**.
+This single command automatically:
+1. Detects if local Ollama is already running — and starts `ollama serve` if not.
+2. Checks available local models (and pulls `qwen3.5:9b` automatically if none are installed).
+3. Launches the Streamlit app at `http://localhost:8501` with 4 GB upload support.
