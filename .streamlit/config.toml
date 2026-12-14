@@ -1,0 +1,7 @@
+[server]
+# Allow uploading large Excel / CSV / Parquet files (up to 4 GB)
+maxUploadSize = 4096
+maxMessageSize = 4096
+
+[browser]
+gatherUsageStats = false

@@ -1,0 +1,33 @@
+# Secrets & local environment
+.env
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Large raw/processed datasets & private Excel files (exceed GitHub 100 MB limit)
+b0cafa3f93880705.csv
+cleaned_stance_tweets.csv
+cleaned_stance_tweets.parquet
+cleaned_tweets.csv
+cleaned_tweets.parquet
+*.parquet
+*.xlsx
+sample_01_marbert_results.csv
+EDA.ipynb
+
+# Local generated case-study raw CSVs / cache (reproducible via case_study/fetch_jensen_hn.py)
+case_study/*.csv
+case_study/*.json
+
+# Non-production / local-only folders, legacy benchmarks, & report scripts
+learning_hub/
+report/
+clean_and_preprocess.py
+marbert_stance_pipeline.py
+openrouter_model_benchmark.csv
+generate_report_figures.py
+kev_validation_sample.csv
+kev_validation_results.csv
+marbert_validation_results.csv
+preprocessing_summary.json
