@@ -51,6 +51,9 @@ TRANSLATIONS = {
         "custom_tag_label": "Custom Model Tag",
         "ollama_offline": "Local Ollama server not detected at localhost:11434. Start it with `ollama serve`.",
         "target_section": "Target & Stance Definitions",
+        "domain_label": "Subject Type",
+        "domain_non_political": "Non-Political",
+        "domain_political": "Political",
         "target_label": "Target Entity",
         "target_help": "Enter any executive, company, product, or public topic (e.g., Jensen Huang, NVIDIA, Electric Vehicles).",
         "preset_label": "Definition Template",
@@ -142,7 +145,7 @@ TRANSLATIONS = {
         "conf_label": "Confidence",
         "time_label": "Time Taken",
         "reason_label": "Model Reasoning",
-        "presets": {
+        "presets_non_political": {
             "Corporate Leader / Executive": {
                 "favor": "Supports, defends, or praises {target}'s leadership, technical legacy, or vision.",
                 "against": "Criticizes, condemns, opposes, or questions {target}'s leadership, conduct, or governance.",
@@ -153,10 +156,27 @@ TRANSLATIONS = {
                 "against": "Criticizes, rejects, boycotts, or expresses negative sentiment toward {target}.",
                 "neutral": "Factual product mention, technical discussion, or balanced comparison with no clear stance toward {target}.",
             },
-            "Public Topic / Industry Policy": {
+            "General Topic / Brand": {
                 "favor": "Supports, advocates for, or highlights the benefits of {target}.",
                 "against": "Opposes, criticizes, or highlights harms and risks associated with {target}.",
                 "neutral": "Informational summary or balanced debate without clear alignment toward {target}.",
+            },
+        },
+        "presets_political": {
+            "Political Figure / Candidate": {
+                "favor": "Supports, praises, defends, or expresses alignment with {target}, their campaign, administration, or allies.",
+                "against": "Criticizes, opposes, mocks, condemns, or frames {target}, their leadership, or policies negatively.",
+                "neutral": "Objective news reporting, balanced summaries, or unrelated discussion without a clear stance toward {target}.",
+            },
+            "Country / Geopolitical Actor": {
+                "favor": "Supports, defends, justifies, or expresses alignment with {target}, its government, policies, or actions.",
+                "against": "Criticizes, condemns, opposes, or frames {target} negatively (including adversarial framing or condemnation).",
+                "neutral": "Objective, balanced reporting or unrelated commentary with no clear stance toward {target}.",
+            },
+            "Public Policy / Legislation": {
+                "favor": "Endorses, advocates for, or expresses support for {target}.",
+                "against": "Rejects, criticizes, or opposes {target} and its impacts.",
+                "neutral": "Factual policy summary or multi-sided debate without a clear stance toward {target}.",
             },
         },
     },
@@ -174,6 +194,9 @@ TRANSLATIONS = {
         "custom_tag_label": "نام مدل دلخواه",
         "ollama_offline": "سرور Ollama در آدرس localhost:11434 در دسترس نیست. لطفاً برنامه را با فایل start_app.bat یا دستور `python run.py` اجرا کنید.",
         "target_section": "موضوع هدف و تعاریف",
+        "domain_label": "نوع موضوع",
+        "domain_non_political": "غیرسیاسی",
+        "domain_political": "سیاسی",
         "target_label": "موضوع یا شخص هدف",
         "target_help": "نام مدیر، شرکت، محصول یا موضوعی که می‌خواهید رویکرد پست‌ها نسبت به آن بررسی شود (مثلاً Jensen Huang یا NVIDIA).",
         "preset_label": "قالب آماده تعاریف",
@@ -265,7 +288,7 @@ TRANSLATIONS = {
         "conf_label": "درصد اطمینان",
         "time_label": "زمان پاسخ",
         "reason_label": "توضیح مدل",
-        "presets": {
+        "presets_non_political": {
             "مدیر شرکت / چهره اجرایی": {
                 "favor": "از مدیریت، عملکرد، دیدگاه یا جایگاه {target} حمایت، دفاع یا تمجید می‌کند.",
                 "against": "از عملکرد، رفتار، تصمیمات یا حاکمیت شرکتی {target} انتقاد، مخالفت یا محکومیت بیان می‌کند.",
@@ -276,10 +299,27 @@ TRANSLATIONS = {
                 "against": "{target} را نقد، رد یا با آن مخالفت می‌کند.",
                 "neutral": "صرفاً خبر فنی یا مقایسه بی‌طرفانه بدون جهت‌گیری مشخص نسبت به {target} است.",
             },
-            "موضوع عمومی / صنعت": {
+            "موضوع عمومی / برند": {
                 "favor": "از {target} پشتیبانی کرده و مزایای آن را برجسته می‌کند.",
                 "against": "با {target} مخالفت کرده و ریسک‌ها یا ایرادهای آن را نقد می‌کند.",
                 "neutral": "اطلاع‌رسانی خنثی یا بحث متوازن بدون جهت‌گیری مشخص نسبت به {target} است.",
+            },
+        },
+        "presets_political": {
+            "چهره سیاسی / نامزد انتخاباتی": {
+                "favor": "از {target}، دولت، سیاست‌ها یا متحدان او حمایت، تمجید یا دفاع می‌کند.",
+                "against": "از {target}، عملکرد یا سیاست‌های او انتقاد، مخالفت، تمسخر یا محکومیت بیان می‌کند.",
+                "neutral": "گزارش خبری بی‌طرفانه یا مطلبی بدون رویکرد موافق یا مخالف نسبت به {target} است.",
+            },
+            "کشور / بازیگر بین‌المللی": {
+                "favor": "از {target}، دولت، سیاست‌ها یا اقدامات آن حمایت، دفاع یا توجیه می‌کند.",
+                "against": "اقدامات یا سیاست‌های {target} را محکوم، نقد یا با آن مخالفت می‌کند.",
+                "neutral": "گزارش خبری بی‌طرفانه یا مطلبی بدون رویکرد موافق یا مخالف نسبت به {target} است.",
+            },
+            "سیاست عمومی / قانون‌گذاری": {
+                "favor": "از {target} دفاع و پشتیبانی کرده و آثار مثبت آن را برجسته می‌کند.",
+                "against": "{target} را نقد یا رد کرده و با اجرای آن مخالفت می‌کند.",
+                "neutral": "اطلاع‌رسانی خبری یا بررسی دوطرفه بدون جهت‌گیری مشخص نسبت به {target} است.",
             },
         },
     },
@@ -885,13 +925,27 @@ else:
 st.sidebar.markdown("---")
 st.sidebar.subheader(T["target_section"])
 
+if "subject_domain" not in st.session_state:
+    st.session_state["subject_domain"] = "non_political"
+
+domain_options = [T["domain_non_political"], T["domain_political"]]
+domain_idx = 1 if st.session_state["subject_domain"] == "political" else 0
+domain_choice = st.sidebar.radio(
+    T["domain_label"],
+    domain_options,
+    index=domain_idx,
+    horizontal=True,
+)
+subject_domain = "political" if domain_choice == T["domain_political"] else "non_political"
+st.session_state["subject_domain"] = subject_domain
+
 target_entity = st.sidebar.text_input(
     T["target_label"],
     value="Jensen Huang",
     help=T["target_help"],
 )
 
-presets = T["presets"]
+presets = T["presets_political"] if subject_domain == "political" else T["presets_non_political"]
 preset_name = st.sidebar.selectbox(T["preset_label"], list(presets.keys()))
 preset = presets[preset_name]
 
@@ -910,6 +964,7 @@ def make_config(include_reason: bool) -> StanceConfig:
     return StanceConfig(
         backend="ollama",
         model=model_name,
+        domain=subject_domain,
         target=target_entity,
         language="Auto-detect (English / Persian / Other languages)",
         favor_desc=favor_desc,

@@ -75,6 +75,7 @@ OPENROUTER_CANDIDATE_MODELS = [
 class StanceConfig:
     backend: str = "ollama"  # "ollama" or "openrouter"
     model: str = "gemma3:12b"
+    domain: str = "non_political"  # "non_political" or "political"
     target: str = "Jensen Huang"
     language: str = "Auto-detect (English / Persian / Arabic / Other languages)"
     favor_desc: str = (
@@ -297,8 +298,24 @@ class StanceDetector:
                 '"stance" ("FAVOR", "AGAINST", or "NEUTRAL") and "confidence" (float 0.0 to 1.0). '
                 'Do NOT include any explanation or extra text.'
             )
+        if self.cfg.domain == "political":
+            analyst_role = (
+                "You are an expert political analyst performing target-oriented stance detection on social media posts.\n"
+            )
+            guidance = (
+                f"Important: Distinguish STANCE toward '{t}' from general sentiment or journalistic style. "
+                f"Pay close attention to lexical framing, partisan cues, sarcasm, emojis, and implicit criticism or endorsement.\n\n"
+            )
+        else:
+            analyst_role = (
+                "You are an expert social media and discourse analyst performing target-oriented stance detection on posts.\n"
+            )
+            guidance = (
+                f"Important: Distinguish STANCE toward '{t}' from general sentiment or news reporting style. "
+                f"Pay close attention to contextual framing, sarcasm, emojis, and implicit criticism or endorsement.\n\n"
+            )
         return (
-            f"You are an expert social media and discourse analyst performing target-oriented stance detection on posts.\n"
+            f"{analyst_role}"
             f"Input Language: {self.cfg.language}\n"
             f"Target Entity: {t}\n\n"
             f"Stance Rubric:\n"
@@ -306,8 +323,7 @@ class StanceDetector:
             f"- AGAINST: {against}\n"
             f"- NEUTRAL: {neutral}\n"
             f"{extra}\n"
-            f"Important: Distinguish STANCE toward '{t}' from general sentiment or journalistic style. "
-            f"Pay close attention to lexical framing, sarcasm, emojis, and implicit criticism or endorsement.\n\n"
+            f"{guidance}"
             f"Post:\n\"\"\"\n{text}\n\"\"\"\n\n"
             f"{out_spec}"
         )
