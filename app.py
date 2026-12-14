@@ -520,30 +520,51 @@ def inject_theme_css(is_rtl: bool, theme: str = "light"):
         [data-testid="stNumberInput"] svg {{
             fill: var(--text-main) !important;
         }}
-        /* File Uploader & Uploaded File Row */
+        /* File Uploader & Uploaded File Box */
         [data-testid="stFileUploaderDropzone"] {{
             background-color: var(--surface-bg) !important;
             border: 1.5px dashed var(--border-col) !important;
             color: var(--text-main) !important;
             border-radius: 10px;
         }}
-        [data-testid="stFileUploaderDropzone"] div,
-        [data-testid="stFileUploaderDropzone"] span,
-        [data-testid="stFileUploaderDropzone"] small,
-        [data-testid="stFileUploaderFile"] div,
-        [data-testid="stFileUploaderFile"] span,
-        [data-testid="stFileUploaderFile"] small {{
+        [data-testid="stFileUploader"] ul,
+        [data-testid="stFileUploader"] li,
+        [data-testid="stFileUploaderFile"],
+        [data-testid="stFileUploader"] [class*="uploadedFile"] {{
+            background-color: var(--surface-bg) !important;
             color: var(--text-main) !important;
+            border-radius: 8px !important;
         }}
-        [data-testid="stFileUploaderDropzone"] svg,
-        [data-testid="stFileUploaderFile"] svg {{
+        [data-testid="stFileUploader"] li {{
+            border: 1px solid var(--border-col) !important;
+            padding: 6px 12px !important;
+            margin-top: 6px !important;
+        }}
+        [data-testid="stFileUploader"] div,
+        [data-testid="stFileUploader"] span,
+        [data-testid="stFileUploader"] small,
+        [data-testid="stFileUploader"] p,
+        [data-testid="stFileUploader"] strong,
+        [data-testid="stFileUploader"] a,
+        [data-testid="stFileUploaderFileName"],
+        [data-testid="stFileUploaderFileData"] {{
+            color: var(--text-main) !important;
+            -webkit-text-fill-color: var(--text-main) !important;
+        }}
+        [data-testid="stFileUploader"] svg {{
             fill: var(--text-main) !important;
             color: var(--text-main) !important;
         }}
-        [data-testid="stFileUploaderDropzone"] button {{
+        [data-testid="stFileUploaderDropzone"] button,
+        [data-testid="stFileUploader"] button {{
             background-color: {btn_sec_bg} !important;
             color: var(--text-main) !important;
+            -webkit-text-fill-color: var(--text-main) !important;
             border: 1px solid var(--border-col) !important;
+        }}
+        [data-testid="stFileUploaderDeleteBtn"] button {{
+            background-color: transparent !important;
+            border: none !important;
         }}
         /* Expanders & Alerts */
         [data-testid="stExpander"] {{
@@ -580,11 +601,21 @@ def inject_theme_css(is_rtl: bool, theme: str = "light"):
         [data-testid="stAlert"] p,
         [data-testid="stAlert"] div,
         [data-testid="stAlert"] span,
+        [data-testid="stAlert"] strong,
+        [data-testid="stAlert"] b,
+        [data-testid="stAlert"] code,
         [data-testid="stAlertContainer"] p,
         [data-testid="stAlertContainer"] div,
-        [data-testid="stAlertContainer"] span {{
+        [data-testid="stAlertContainer"] span,
+        [data-testid="stAlertContainer"] strong,
+        [data-testid="stAlertContainer"] b,
+        [data-testid="stAlertContainer"] code {{
             color: var(--text-main) !important;
             -webkit-text-fill-color: var(--text-main) !important;
+        }}
+        [data-testid="stAlert"] code,
+        [data-testid="stAlertContainer"] code {{
+            background-color: {code_bg} !important;
         }}
         [data-testid="stAlert"] svg,
         [data-testid="stAlertContainer"] svg {{
